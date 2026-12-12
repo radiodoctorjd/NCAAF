@@ -674,7 +674,8 @@ function detailsPanel(g, A, H, mk){
     ${cmpRow("Record", seasonRecord(g,"away"), seasonRecord(g,"home"), recPct(seasonRecord(g,"away")), recPct(seasonRecord(g,"home")), "high")}
     ${cmpRow("Conference record", confRecord(g,"away"), confRecord(g,"home"), null, null, null)}
     ${cmpRow("Elo (full game)", f1(g.awayElo), f1(g.homeElo), g.awayElo, g.homeElo, "high")}
-    ${cmpRow("Elo (1st half)", f1(g.awayElo1H), f1(g.homeElo1H), g.awayElo1H, g.homeElo1H, "high")}`;
+    ${cmpRow("Elo (1st half)", f1(g.awayElo1H), f1(g.homeElo1H), g.awayElo1H, g.homeElo1H, "high")}
+    ${n(ra["SOS"])!=null||n(rh["SOS"])!=null ? cmpRow("Schedule strength (opp. Elo)", n(ra["SOS"])!=null?`${Math.round(n(ra["SOS"]))} (#${ra["SOS Rank"]})`:"", n(rh["SOS"])!=null?`${Math.round(n(rh["SOS"]))} (#${rh["SOS Rank"]})`:"", n(ra["SOS"]), n(rh["SOS"]), "high") : ""}`;
   if (A || H) {
     const a = A || { l5:{}, season:{}, split:{} }, h = H || { l5:{}, season:{}, split:{} };
     html += `
@@ -896,7 +897,7 @@ function teamRows(){
     return { name, abbr:r["Abbr"], conf:r["Conf"], id, logoUrl:t["Logo URL"], elo, h1:n(r["1H Elo Rating"]), seed, chg: elo!=null && seed!=null ? elo-seed : null,
       w, l, wp: w+l ? w/(w+l) : null, cw, cl, cwp: cw+cl ? cw/(cw+cl) : null, home:`${r["Home W"]||0}-${r["Home L"]||0}`, away:`${r["Away W"]||0}-${r["Away L"]||0}`,
       streak: streakOf(list), l5: summarize(list.slice(0,5)).rec, ppg: summarize(list).ppg, papg: summarize(list).papg, mov: summarize(list).mov,
-      ap: S.ap[id] || null, eloRank: n(r["Rank"]) };
+      ap: S.ap[id] || null, eloRank: n(r["Rank"]), sos: n(r["SOS"]), sosRank: n(r["SOS Rank"]) };
   });
 }
 const teamCell = x => `<td class="l team">${logo(x.id, x.logoUrl)}${esc(x.name)}</td>`;
@@ -951,10 +952,10 @@ function renderRankings(){
       <span class="muted">${list.length} of ${rows.length} teams · click a column to sort</span>
     </div>
     <div class="tablewrap"><table>
-      <thead><tr>${thS(s,"elo","Elo")}${thS(s,"name","Team","l")}${thS(s,"conf","Conf","l")}${thS(s,"wp","W-L")}${thS(s,"h1","1H Elo")}${thS(s,"chg","Since preseason","","Change from the preseason seed Elo")}${thS(s,"ap",esc(S.apLabel))}${thS(s,"mov","Margin","","Average scoring margin this season")}${thS(s,"streak","Streak")}</tr></thead>
-      <tbody>${list.map(x => `<tr><td><b>${f1(x.elo)}</b></td>${teamCell(x)}<td class="l">${esc(x.conf)}</td><td>${x.w}-${x.l}</td><td>${f1(x.h1)}</td><td class="${x.chg>0?"pos":x.chg<0?"neg":""}">${signed(x.chg)}</td><td>${x.ap?"#"+x.ap:""}</td><td class="${x.mov>0?"pos":x.mov<0?"neg":""}">${signed(x.mov)}</td><td>${esc(x.streak||"—")}</td></tr>`).join("")}</tbody>
+      <thead><tr>${thS(s,"elo","Elo")}${thS(s,"name","Team","l")}${thS(s,"conf","Conf","l")}${thS(s,"wp","W-L")}${thS(s,"h1","1H Elo")}${thS(s,"chg","Since preseason","","Change from the preseason seed Elo")}${thS(s,"ap",esc(S.apLabel))}${thS(s,"mov","Margin","","Average scoring margin this season")}${thS(s,"sos","SOS","","Strength of schedule: average Elo of the opponents played this season (FCS opponents count as 1150). #1 = toughest")}${thS(s,"streak","Streak")}</tr></thead>
+      <tbody>${list.map(x => `<tr><td><b>${f1(x.elo)}</b></td>${teamCell(x)}<td class="l">${esc(x.conf)}</td><td>${x.w}-${x.l}</td><td>${f1(x.h1)}</td><td class="${x.chg>0?"pos":x.chg<0?"neg":""}">${signed(x.chg)}</td><td>${x.ap?"#"+x.ap:""}</td><td class="${x.mov>0?"pos":x.mov<0?"neg":""}">${signed(x.mov)}</td><td>${x.sos!=null?`${Math.round(x.sos)} <span class="muted">#${x.sosRank}</span>`:""}</td><td>${esc(x.streak||"—")}</td></tr>`).join("")}</tbody>
     </table></div>
-    <p class="note">Elo moves after every game by how surprising the result was, capped for blowouts. The 1H Elo drives the first-half picks. "Since preseason" compares each team with its 2026 seed rating.</p>`;
+    <p class="note">Elo moves after every game by how surprising the result was, capped for blowouts. The 1H Elo drives the first-half picks. "Since preseason" compares each team with its 2026 seed rating. SOS (strength of schedule) is the average Elo of the opponents a team has played this season; #1 is the toughest. Elo already credits teams for who they beat, so SOS is shown for context and doesn't change the picks.</p>`;
   $("#rkq").addEventListener("input", e => { ui.rkQ = e.target.value; const p = e.target.selectionStart; renderRankings(); const q = $("#rkq"); q.focus(); try { q.setSelectionRange(p,p); } catch(_) {} });
   $("#rkConf").addEventListener("change", e => { ui.rkConf = e.target.value; renderRankings(); });
   bindSort(ui.rkSort, renderRankings, ["name","conf","ap","streak"]);
