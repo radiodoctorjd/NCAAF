@@ -177,6 +177,9 @@ table.cmp .better{color:var(--good);font-weight:700}
 .st.out{background:var(--bad-bg);color:var(--bad)}
 .st.q{background:var(--warn-bg);color:var(--warn)}
 .none{font-size:13px;color:var(--muted)}
+.tbd{list-style:none;margin:0 0 6px;padding:0;display:grid;gap:6px}
+.tbd li{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;background:var(--surface);border:1px dashed var(--line);border-radius:var(--radius);padding:10px 14px}
+.tbd li b{flex:1 1 220px}
 .empty{background:var(--surface);border:1px dashed var(--line);border-radius:var(--radius);padding:28px;text-align:center;color:var(--muted)}
 .tablewrap{overflow-x:auto;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius)}
 table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;font-size:14px}
@@ -260,8 +263,8 @@ const POWER = ["SEC","Big Ten","Big 12","ACC"];
 // Edge thresholds (points). College lines are wider than the pros', so these are a bit higher than the NBA page.
 const SPREAD_LEAN = 2, SPREAD_VALUE = 4, TOTAL_LEAN = 4, ML_EDGE = 0.05;
 
-const S = { games:[], elo:[], eloMap:{}, teams:{}, idToName:{}, confs:[], confMap:{}, sched:{}, inj:[], acc:[], espn:{}, ap:{}, apLabel:"AP", summaries:{}, ready:false, err:null, loaded:null, espnWeek:null };
-const ui = { q:"", conf:"all", day:"auto", tier:"all", type:"all", top25:false, edges:false, sort:"kick", stConf:"all", rkSort:{k:"elo",dir:-1}, rkQ:"", rkConf:"all" };
+const S = { games:[], sheetGames:[], postseason:false, postTBD:[], elo:[], eloMap:{}, teams:{}, idToName:{}, confs:[], confMap:{}, sched:{}, inj:[], acc:[], espn:{}, ap:{}, apLabel:"AP", summaries:{}, ready:false, err:null, loaded:null, espnWeek:null };
+const ui = { q:"", conf:"all", day:"auto", tier:"all", type:"all", post:"all", top25:false, edges:false, sort:"kick", stConf:"all", rkSort:{k:"elo",dir:-1}, rkQ:"", rkConf:"all" };
 try { const s = JSON.parse(localStorage.getItem("cfb-ui")||"{}"); if (s.sort) ui.sort = s.sort; } catch(e) {}
 const saveUi = () => { try { localStorage.setItem("cfb-ui", JSON.stringify({ sort:ui.sort })); } catch(e) {} };
 
@@ -428,6 +431,8 @@ function recordEvent(ev){
     as: score(a), hs: score(h), a1: half(a), h1: half(h),
     awayRank: rank(a), homeRank: rank(h), awayRec: recs(a), homeRec: recs(h),
     neutral: !!comp.neutralSite, label: notes[0] || "", conf: !!comp.conferenceCompetition,
+    post: !!((ev.season && ev.season.type===3) || (comp.type && /post/i.test(comp.type.abbreviation||""))),
+    awayName: (a.team && (a.team.shortDisplayName || a.team.displayName)) || "TBD", homeName: (h.team && (h.team.shortDisplayName || h.team.displayName)) || "TBD",
     venue: comp.venue && comp.venue.fullName || "", city: comp.venue && comp.venue.address ? [comp.venue.address.city, comp.venue.address.state].filter(Boolean).join(", ") : "",
     tv: (comp.broadcasts||[]).map(b => (b.names||[]).join("/")).filter(Boolean).join(", "),
     weather: w ? [w.temperature!=null ? w.temperature+"°" : "", w.displayValue||""].filter(Boolean).join(" ") : "",
@@ -542,13 +547,14 @@ function renderStamps(){
   const lab = $("#srcLabel"), up = $("#updated");
   if (!S.ready) { lab.textContent = S.err ? "Not connected" : "Loading…"; return; }
   const wk = S.games[0] ? S.games[0].week : "";
-  lab.textContent = `Week ${wk} · loaded ${fmtStamp(S.loaded)}`;
+  lab.textContent = `${S.postseason ? "Bowls & playoff" : `Week ${wk}`} · loaded ${fmtStamp(S.loaded)}`;
   const lines = Object.values(S.espn).find(e => e.odds);
   up.innerHTML = `<span>CFB Model Picks · 2026 season</span><span>Predictions from the model sheet · loaded ${fmtStamp(S.loaded)}</span>${Object.keys(S.espn).length?`<span>Scores, ranks and lines from ESPN${lines?` (${esc(lines.odds.provider)})`:""}</span>`:""}<span>Not affiliated with the NCAA</span>`;
 }
 
 /* ---------- This Week ---------- */
 function weekTitle(){
+  if (S.postseason) return ui.post==="playoff" ? "College Football Playoff" : ui.post==="bowl" ? "Bowl games" : "Bowls & playoff";
   const labels = S.games.map(g => g.e && g.e.label || "").filter(Boolean);
   const bowl = labels.filter(l => /bowl|playoff/i.test(l)).length, champ = labels.filter(l => /championship/i.test(l)).length;
   if (S.espnWeek && S.espnWeek.type === 3) return "Bowl season";
@@ -561,11 +567,12 @@ function renderWeek(){
   const days = [...new Set(all.map(g => g.day))].sort();
   // Default day: the first one that still has a game to play; once the week is over, show all
   let day = ui.day;
+  if (day==="auto" && S.postseason) day = "all";
   if (day==="auto") { const t = todayET(); day = days.find(d => d >= t && all.some(g => g.day===d && !(g.e && g.e.final))) || "all"; }
   if (day!=="all" && !days.includes(day)) day = "all";
   const mks = new Map(all.map(g => [g, marketView(g)]));
   const states = new Map(all.map(g => [g, gameState(g)]));
-  const inDay = all.filter(g => day==="all" || g.day===day);
+  const inDay = all.filter(g => (day==="all" || g.day===day) && (!S.postseason || ui.post==="all" || (ui.post==="playoff") === !!g.playoff));   // same test as postOk below
   const gradedL = inDay.map(g => grade(g, mks.get(g), states.get(g))).filter(r => r && r.winner!=null);
   const atsG = inDay.map(g => grade(g, mks.get(g), states.get(g))).filter(r => r && r.ats && r.ats!=="Push");
   const liveN = inDay.filter(g => { const s = states.get(g); return s.started && !s.final; }).length;
@@ -595,18 +602,28 @@ function renderWeek(){
   list.sort(sorters[ui.sort] || sorters.kick);
 
   const seg = (attr, val, label, cur) => `<button type="button" data-${attr}="${val}" aria-pressed="${cur===val}">${label}</button>`;
-  const dayBtn = d => { const cnt = all.filter(g => g.day===d).length; const dt = new Date(d+"T12:00:00"); return seg("day", d, `${dt.toLocaleDateString("en-US",{weekday:"short"})} <span class="muted">${cnt}</span>`, day); };
+  const postOk = g => !S.postseason || ui.post==="all" || (ui.post==="playoff") === !!g.playoff;
+  const dayCount = d => all.filter(g => g.day===d && postOk(g)).length;
+  const dayList = days.filter(d => dayCount(d) > 0);
+  const dayBtn = d => { const cnt = dayCount(d); const dt = new Date(d+"T12:00:00"); return seg("day", d, `${dt.toLocaleDateString("en-US",{weekday:"short"})} <span class="muted">${cnt}</span>`, day); };
   const strong = inDay.filter(g => tierOf(g.confidence)==="strong").length;
   const edgeN = inDay.filter(g => hasEdge(mks.get(g))).length;
   const grouped = ui.sort==="kick" && day==="all";
   const cards = gs => `<div class="grid">${gs.map(g => card(g, mks.get(g), states.get(g))).join("")}</div>`;
   let body;
   if (!list.length) body = `<div class="empty">${all.length ? "No games match these filters." : "No games on the sheet's This Week tab yet."}</div>`;
-  else if (grouped) body = days.map(d => { const gs = list.filter(g => g.day===d); return gs.length ? `<h3 class="dayh">${esc(dayName(d))}<span>${gs.length} game${gs.length===1?"":"s"}</span></h3>${cards(gs)}` : ""; }).join("");
+  else if (grouped) body = dayList.map(d => { const gs = list.filter(g => g.day===d); return gs.length ? `<h3 class="dayh">${esc(dayName(d))}<span>${gs.length} game${gs.length===1?"":"s"}</span></h3>${cards(gs)}` : ""; }).join("");
   else body = cards(list);
+  const tbd = S.postseason && ui.post!=="bowl" && !ui.q ? S.postTBD.filter(e => day==="all" || etDay(e.date)===day) : [];
+  if (tbd.length) body += `<h3 class="dayh">Waiting on teams<span>${tbd.length} playoff game${tbd.length===1?"":"s"}</span></h3><ul class="tbd">${tbd.map(e => {
+    const when = new Date(e.date).toLocaleDateString("en-US",{timeZone:"America/New_York",weekday:"short",month:"short",day:"numeric"});
+    return `<li><b>${esc(e.label.replace(/^College Football Playoff\s*/i,"").replace(/^at the\s*/i,"") || "Playoff game")}</b><span>${esc(e.awayName)} vs ${esc(e.homeName)}</span><span class="muted">${esc(when)}</span></li>`; }).join("")}</ul>
+    <div class="dnote">A pick shows up here as soon as ESPN fills in both teams.</div>`;
+  const postNote = S.postseason ? `<div class="notice"><p>The model sheet only loads regular-season games, so these bowl and playoff picks are worked out on this page from the sheet's current Elo ratings, with the same formulas the sheet uses. Results aren't added to the sheet's Accuracy Tracker.</p></div>` : "";
 
   $("#view").innerHTML = `
-    <div class="dayhead"><div><div class="sub">${esc(day==="all" ? `${shortDay(days[0]||todayET())} – ${shortDay(days[days.length-1]||todayET())}` : dayName(day))} · kickoff times Eastern</div><h2>${esc(weekTitle())}</h2></div></div>
+    ${postNote}
+    <div class="dayhead"><div><div class="sub">${esc(day==="all" ? `${shortDay(dayList[0]||todayET())} – ${shortDay(dayList[dayList.length-1]||todayET())}` : dayName(day))} · kickoff times Eastern</div><h2>${esc(weekTitle())}</h2></div></div>
     <div class="strip">
       <div class="stat"><b>${inDay.length}</b><span>Games</span></div>
       <div class="stat"><b>${strong}</b><span>Strong picks</span></div>
@@ -616,7 +633,10 @@ function renderWeek(){
       ${atsG.length?`<div class="stat"><b>${atsG.filter(r=>r.ats==="Covered").length}/${atsG.length}</b><span>ATS covered</span></div>`:""}
     </div>
     ${all.length ? `<div class="filters" role="search">
-      <div class="seg" role="group" aria-label="Day">${seg("day","all","All",day)}${days.map(dayBtn).join("")}</div>
+      ${S.postseason?`<div class="seg" role="group" aria-label="Game type">${seg("post","all","All",ui.post)}${seg("post","playoff","Playoff",ui.post)}${seg("post","bowl","Bowls",ui.post)}</div>`:""}
+      ${dayList.length > 8
+        ? `<select id="daySel" aria-label="Day"><option value="all">All days</option>${dayList.map(d => `<option value="${d}"${day===d?" selected":""}>${esc(shortDay(d))} (${dayCount(d)})</option>`).join("")}</select>`
+        : `<div class="seg" role="group" aria-label="Day">${seg("day","all","All",day)}${dayList.map(dayBtn).join("")}</div>`}
       <input id="q" type="search" placeholder="Find a team" value="${esc(ui.q)}" aria-label="Find a team">
       <select id="confSel" aria-label="Conference"><option value="all">All conferences</option>${confs.map(c => `<option value="${esc(c)}"${ui.conf===c?" selected":""}>${esc(c)}</option>`).join("")}</select>
       <div class="seg" role="group" aria-label="Confidence">${seg("tier","all","All",ui.tier)}${["strong","moderate","toss"].map(t => seg("tier",t,TIER_LABEL[t],ui.tier)).join("")}</div>
@@ -634,6 +654,8 @@ function renderWeek(){
   $("#sortSel").addEventListener("change", e => { ui.sort = e.target.value; saveUi(); renderWeek(); });
   $("#top25").addEventListener("change", e => { ui.top25 = e.target.checked; renderWeek(); });
   if ($("#edges")) $("#edges").addEventListener("change", e => { ui.edges = e.target.checked; renderWeek(); });
+  if ($("#daySel")) $("#daySel").addEventListener("change", e => { ui.day = e.target.value; renderWeek(); });
+  document.querySelectorAll(".seg button[data-post]").forEach(b => b.addEventListener("click", () => { ui.post = b.dataset.post; if (ui.day!=="auto" && ui.day!=="all") ui.day = "all"; renderWeek(); }));
   document.querySelectorAll(".seg button[data-day]").forEach(b => b.addEventListener("click", () => { ui.day = b.dataset.day; renderWeek(); }));
   document.querySelectorAll(".seg button[data-tier]").forEach(b => b.addEventListener("click", () => { ui.tier = b.dataset.tier; renderWeek(); }));
   document.querySelectorAll(".seg button[data-type]").forEach(b => b.addEventListener("click", () => { ui.type = b.dataset.type; renderWeek(); }));
@@ -1053,23 +1075,97 @@ function toGame(r, i){
   g.awayId = idFromLogo(g.awayLogo); g.homeId = idFromLogo(g.homeLogo);
   return g;
 }
+/* ---------- Bowls and the playoff ----------
+   The sheet's script only loads regular-season weeks, so This Week stops at
+   Army-Navy and never gets bowl or playoff games. Once every game on the sheet
+   has been played and ESPN is into the postseason, the page builds those games
+   itself from the sheet's current ratings (Elo Ratings + Conferences tabs and
+   the Full Schedule), using the sheet's own formulas. Checked against the
+   sheet's rows: win % on a 480 scale (400 for the 1st half), spread = Elo gap
+   / 24 (27 for the 1st half), totals from each side's points for and the
+   other side's points allowed at 0.6 weight, team totals = total split by
+   the spread, all rounded to the half point. If the sheet ever loads
+   postseason games itself, its games are shown and none of this runs. */
+const MODEL = { hfa:65, div:480, perPt:24, div1H:400, perPt1H:27, ouW:0.6, baseOU:54.5, baseOU1H:27, strong:0.68, toss:0.55 };
+const halfPt = x => Math.round(x*2)/2;
+const winProb = (d, div) => 1/(1+Math.pow(10, -d/div));
+function confOffset(conf){ const c = S.confMap[conf]; return c ? (n(c["Current Offset (decayed)"]) || 0) : 0; }
+function confidenceOf(p){ const m = Math.max(p, 1-p); return m >= MODEL.strong ? "Strong" : m < MODEL.toss ? "Toss-up" : "Moderate"; }
+function projTotal(away, home, season, firstHalf){
+  const base = firstHalf ? MODEL.baseOU1H : MODEL.baseOU;
+  const avg = t => {
+    const l = (S.sched[t]||[]).filter(x => x.season===season && (!firstHalf || (x.pf1!=null && x.pa1!=null)));
+    if (!l.length) return null;
+    const sum = k => l.reduce((a,x) => a + x[firstHalf ? k+"1" : k], 0) / l.length;
+    return { pf:sum("pf"), pa:sum("pa") };
+  };
+  const A = avg(away), H = avg(home);
+  if (!A || !H) return base;
+  return MODEL.ouW * (A.pf + H.pa + H.pf + A.pa) / 2 + (1 - MODEL.ouW) * base;
+}
+function predictGame(e, i){
+  const away = S.idToName[e.awayId], home = S.idToName[e.homeId];
+  const ra = S.eloMap[away], rh = S.eloMap[home];
+  if (!ra || !rh) return null;
+  const ta = S.teams[away] || {}, th = S.teams[home] || {};
+  const awayConf = ra["Conf"] || ta["Conference"] || "", homeConf = rh["Conf"] || th["Conference"] || "";
+  const hfa = e.neutral ? 0 : MODEL.hfa;
+  const awayElo = n(ra["Elo Rating"]), homeElo = n(rh["Elo Rating"]), awayElo1H = n(ra["1H Elo Rating"]), homeElo1H = n(rh["1H Elo Rating"]);
+  if (awayElo==null || homeElo==null) return null;
+  const d = homeElo + confOffset(homeConf) + hfa - awayElo - confOffset(awayConf);
+  const homeWin = winProb(d, MODEL.div), spreadHome = halfPt(-d / MODEL.perPt);
+  const day = etDay(e.date), season = seasonOf(day);
+  const total = halfPt(projTotal(away, home, season, false));
+  const g = {
+    i, eid:e.id, week:"Postseason", kickoff:"", day, away, home, awayConf, homeConf,
+    awayElo, homeElo, homeWin, winner: homeWin >= .5 ? home : away, confidence: confidenceOf(homeWin),
+    spreadHome, total, awayTT: halfPt((total + spreadHome) / 2), homeTT: halfPt((total - spreadHome) / 2),
+    awayElo1H, homeElo1H, neutral: e.neutral ? "Yes" : "No", awayRecord:"", homeRecord:"", injNotes:"",
+    awayLogo: ta["Logo URL"] || "", homeLogo: th["Logo URL"] || "", awayFull: ta["Full Display Name"] || away, homeFull: th["Full Display Name"] || home,
+    awayAbbr: ra["Abbr"] || away, homeAbbr: rh["Abbr"] || home, type:"FBS", awayId:e.awayId, homeId:e.homeId,
+    playoff: /playoff/i.test(e.label), built:true
+  };
+  if (awayElo1H!=null && homeElo1H!=null) {
+    const d1 = homeElo1H + hfa - awayElo1H;
+    g.homeWin1H = winProb(d1, MODEL.div1H); g.awayWin1H = 1 - g.homeWin1H;
+    g.winner1H = g.homeWin1H >= .5 ? home : away; g.conf1H = confidenceOf(g.homeWin1H);
+    g.spread1H = halfPt(-d1 / MODEL.perPt1H); g.total1H = halfPt(projTotal(away, home, season, true));
+    g.awayTT1H = halfPt((g.total1H + g.spread1H) / 2); g.homeTT1H = halfPt((g.total1H - g.spread1H) / 2);
+  }
+  return g;
+}
+function buildPostseason(){
+  const today = todayET();
+  const sheetDone = !S.sheetGames.length || S.sheetGames.every(g => (g.e && g.e.final) || g.day < today);
+  const post = Object.values(S.espn).filter(e => e.post).sort((a,b) => Date.parse(a.date) - Date.parse(b.date));
+  S.postseason = !!(Object.keys(S.eloMap).length && sheetDone && post.some(e => etDay(e.date) >= today));
+  if (!S.postseason) { S.games = S.sheetGames; S.postTBD = []; return; }
+  const games = [], tbd = [];
+  post.forEach(e => {
+    const g = predictGame(e, games.length);
+    if (g) games.push(g);
+    else if (/playoff/i.test(e.label) && etDay(e.date) >= today) tbd.push(e);   // a team isn't set yet
+  });
+  S.games = games; S.postTBD = tbd;
+}
 function attachEspn(){
-  S.games.forEach(g => { g.e = espnFor(g); g.neutralESPN = g.e ? g.e.neutral : null; if (g.e && g.e.date) g.day = etDay(g.e.date) || g.day; });
+  buildPostseason();
+  S.games.forEach(g => { g.e = g.eid ? (S.espn[g.eid] || null) : espnFor(g); g.neutralESPN = g.e ? g.e.neutral : null; if (g.e && g.e.date) g.day = etDay(g.e.date) || g.day; });
 }
 async function loadAll(){
   try {
     const [week, elo, teams, confs] = await Promise.all([sheetTab(GID.week), sheetTab(GID.elo), sheetTab(GID.teams), sheetTab(GID.conf)]);
-    S.games = week.filter(r => r["Away"] && r["Home"]).map(toGame);
+    S.sheetGames = week.filter(r => r["Away"] && r["Home"]).map(toGame); S.games = S.sheetGames;
     S.elo = elo.filter(r => r["Team"]); S.eloMap = {}; S.elo.forEach(r => { S.eloMap[r["Team"]] = r; });
     S.teams = {}; teams.forEach(t => { S.teams[t["Team Name"]] = t; const id = idFromLogo(t["Logo URL"]); if (id) S.idToName[id] = t["Team Name"]; });
-    S.games.forEach(g => { if (g.awayId) S.idToName[g.awayId] = g.away; if (g.homeId) S.idToName[g.homeId] = g.home; });
+    S.sheetGames.forEach(g => { if (g.awayId) S.idToName[g.awayId] = g.away; if (g.homeId) S.idToName[g.homeId] = g.home; });
     S.confs = confs.filter(c => c["Conference"]); S.confMap = {}; S.confs.forEach(c => { S.confMap[c["Conference"]] = c; });
     attachEspn();
     S.loaded = new Date(); S.ready = true; S.err = null; $("#notice").innerHTML = "";
     render();
     // Stage 2: the bigger tabs
     const [full, inj, acc] = await Promise.all([sheetTab(GID.full).catch(() => []), sheetTab(GID.inj).catch(() => []), sheetTab(GID.acc).catch(() => [])]);
-    S.sched = buildSchedule(full); mergeEspnFinals();
+    S.sched = buildSchedule(full); mergeEspnFinals(); if (S.postseason) attachEspn();
     S.inj = inj.filter(r => r["Team"] && r["Player"]);
     S.acc = acc;
     refreshView();
@@ -1086,7 +1182,7 @@ async function loadEspn(){
 }
 /* If the sheet's week isn't ESPN's current week (say, the sheet hasn't rolled over yet), fetch the sheet's week too */
 async function loadSheetWeek(){
-  const wk = S.games[0] && n(S.games[0].week);
+  const wk = S.sheetGames[0] && n(S.sheetGames[0].week);
   if (!wk || !S.espnWeek || S.espnWeek.type!==2 || wk===S.espnWeek.number) return;
   try { await loadScoreboard(`&week=${wk}&seasontype=2`); } catch(e) {}
 }
